@@ -1,0 +1,10 @@
+{
+  "name": "validation-bench-graders",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone review scorer for Validation Bench",
+  "scripts": {
+    "build": "bun build src/review-score.ts --target bun --outfile dist/review-score.js"
+  }
+}
