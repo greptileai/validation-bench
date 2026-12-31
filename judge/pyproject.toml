@@ -9,6 +9,7 @@ dependencies = ["validation-bench"]
 
 [project.scripts]
 validation-bench-judge = "validation_bench_judge.cli:main"
+validation-bench-select = "validation_bench_judge.select_cli:main"
 
 [tool.uv.sources]
 validation-bench = { path = "../harness", editable = true }
