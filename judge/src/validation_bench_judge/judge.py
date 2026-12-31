@@ -360,10 +360,12 @@ def judge_jobs_of(jobs_dir: Path, job_id: str) -> list[str]:
 
 
 def reusable_jobs_of(jobs_dir: Path, job_id: str, reuse_from: str | None) -> list[str]:
-    """The judge runs whose verdicts a run reuses: its own, or with `reuse_from`, every judge run under that prefix."""
+    """Keep the job's own answers first, then fill gaps from other runs under the requested prefix."""
+    own = judge_jobs_of(jobs_dir, job_id)
     if reuse_from is None:
-        return judge_jobs_of(jobs_dir, job_id)
-    return sorted(name for name in subdirectories(jobs_dir) if name.startswith(f"{reuse_from}-") and is_judge_job(name))
+        return own
+    shared = {name for name in subdirectories(jobs_dir) if name.startswith(f"{reuse_from}-") and is_judge_job(name)}
+    return own + sorted(shared.difference(own))
 
 
 def judgments_so_far(jobs_dir: Path, jobs: list[str]) -> dict[str, dict[str, dict]]:

@@ -27,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tasks", type=Path, help="the tasks folder the job ran, when Harbor didn't record its path")
     parser.add_argument("--concurrency", type=int, help="judge trials at once (default 4)")
     parser.add_argument(
-        "--reuse-from", metavar="PREFIX", help="reuse verdicts from every judge run named PREFIX-...-judge-<n>"
+        "--reuse-from", metavar="PREFIX", help="fill missing verdicts from judge runs named PREFIX-...-judge-<n>"
     )
     parser.add_argument("--work-dir", type=Path, help="where judge tasks and configs are written (default JOBS/.judge)")
     parser.add_argument("--harbor", help="the command that runs Harbor (default: the harbor next to this Python)")

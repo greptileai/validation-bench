@@ -230,6 +230,33 @@ class JudgeStageTest(unittest.TestCase):
         self.assertEqual(len(self.job.calls), 2)
         self.assertEqual(again, stats)
 
+    def test_reuse_from_keeps_new_verdicts_and_skips_repeat_work(self):
+        prior = {"shared": answer(), "only-claude": answer(), "only-codex": answer()}
+        run_judge_stage(self.options(self.job.harbor({CLAUDE: prior, CODEX: prior})), log=self.logs.append)
+        comments = [("a.py", 1, "shared"), ("d.py", 4, "new")]
+        self.job.trial("next", "t", "reviewer", comments, {"comments": 2, "matched_comments": 0})
+        fresh = {"new": answer()}
+        options = JudgeOptions(
+            jobs_dir=self.job.jobs,
+            job_id="next",
+            reuse_from="run",
+            harbor=["harbor"],
+            run=self.job.harbor({CLAUDE: fresh, CODEX: fresh}),
+        )
+        for _ in range(2):
+            _, trials, stats = run_judge_stage(options, log=self.logs.append)
+            self.assertEqual(stats["unjudged"], 0)
+            self.assertEqual(summarize(trials)["reviewer"]["judged_precision"], 1)
+        self.assertEqual(len(self.job.calls), 2)
+
+    def test_overlapping_prefix_includes_own_runs_once_in_numeric_order(self):
+        for name in ("run-judge-2", "run-judge-10", "run-alt-judge-0", "other-judge-0"):
+            (self.job.jobs / name).mkdir()
+        self.assertEqual(
+            judge.reusable_jobs_of(self.job.jobs, "run", "run"),
+            ["run-judge-2", "run-judge-10", "run-alt-judge-0"],
+        )
+
     def test_first_answer_stands(self):
         first = {"shared": answer(), "only-claude": answer(), "only-codex": answer()}
         run_judge_stage(self.options(self.job.harbor({CLAUDE: first, CODEX: first})), log=self.logs.append)
