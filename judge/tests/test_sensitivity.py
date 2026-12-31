@@ -5,7 +5,7 @@ import unittest
 from collections import defaultdict
 from contextlib import redirect_stderr, redirect_stdout
 from fractions import Fraction
-from itertools import combinations, combinations_with_replacement, product
+from itertools import combinations, product
 from pathlib import Path
 
 from validation_bench_judge.metrics import aggregate
@@ -26,6 +26,11 @@ def reviewer(name, attempts, hits, p):
     return Reviewer(name, attempts, hits, (p, p), 0)
 
 
+def f1(hits, opportunities, precision):
+    recall = Fraction(hits, opportunities)
+    return 2 * recall * precision / (recall + precision)
+
+
 class BoundsTest(unittest.TestCase):
     def test_all_small_hit_tables(self):
         # Enumerate labelled bugs, including every way the P0s could be assigned.
@@ -33,35 +38,37 @@ class BoundsTest(unittest.TestCase):
         for n, x, y in product((2, 3), (1, 2, 3), (1, 2, 3)):
             for p, q in [(Fraction(2, 3), Fraction(3, 4)), (1, 1)]:
                 tables = defaultdict(list)
-                for grid in combinations_with_replacement(list(product(range(x + 1), range(y + 1))), n):
+                for grid in product(product(range(x + 1), range(y + 1)), repeat=n):
                     h, j = map(sum, zip(*grid))
-                    flips = sum(
-                        (h - i) * p * (j - k + (n - 1) * y * q) < (j - k) * q * (h - i + (n - 1) * x * p)
-                        for i, k in grid
-                    )
-                    tables[h, j].append(flips)
-                for (h, j), outcomes in tables.items():
+                    flips = [f1(h - i, (n - 1) * x, p) < f1(j - k, (n - 1) * y, q) for i, k in grid]
+                    for is_p0 in product((False, True), repeat=n):
+                        count = sum(flip for flip, critical in zip(flips, is_p0) if not critical)
+                        tables[h, j, sum(is_p0)].append(count)
+                for (h, j, p0), outcomes in tables.items():
                     a, b = reviewer("A", x, h, p), reviewer("B", y, j, q)
-                    for p0 in range(n + 1):
-                        expected = max(0, min(outcomes) - p0), min(n - p0, max(outcomes))
-                        self.assertEqual(demotion_bounds(a, b, n, p0), expected, (n, x, y, h, j, p0))
+                    expected = min(outcomes), max(outcomes)
+                    self.assertEqual(demotion_bounds(a, b, n, p0), expected, (n, x, y, h, j, p0))
 
     def test_leader_margins_against_all_edits(self):
         # Jointly enumerate which bugs are edited, plus all compatible hit allocations.
         labels = dict(enumerate(["P0", "P1", "P1", "P2", "P2"]))
         a, b = reviewer("A", 1, 3, 1), reviewer("B", 2, 1, Fraction(2, 3))
         result = report(labels, [b, a], budget=4)
-        for row in result["margins"]:
+        for edits in range(5):
             gaps = []
-            for changed in combinations(range(1, 5), row["edits"]):
+            for changed in combinations(range(1, 5), edits):
                 severe = set(range(3)) ^ set(changed)
-                for b_hit in range(3):
-                    # Extremal promotion assignments: A misses both P2s, B hits both twice.
-                    ha = len(severe & set(range(3)))
-                    hb = 2 * len(severe & {3, 4}) + (b_hit in severe)
-                    gaps.append(2 * Fraction(ha, ha + len(severe)) - Fraction(4 * hb, 3 * hb + 4 * len(severe)))
+                # A found all three severe bugs. B found one once. Try all P2 hits.
+                for b_hit, a3, a4, b3, b4 in product(range(3), range(2), range(2), range(3), range(3)):
+                    ha = len(severe & {0, 1, 2}) + (3 in severe) * a3 + (4 in severe) * a4
+                    hb = (b_hit in severe) + (3 in severe) * b3 + (4 in severe) * b4
+                    gaps.append(f1(ha, len(severe), 1) - f1(hb, 2 * len(severe), Fraction(2, 3)))
+            row = result["margins"][edits]
             self.assertEqual(row["gap_pp"], float(100 * min(gaps)))
             self.assertEqual(row["certified"], min(gaps) > 0)
+            if min(gaps) <= 0:
+                self.assertEqual(len(result["margins"]), edits + 1)
+                break
 
     def test_rounded_example_and_ties(self):
         def rounded(name, k, r, p, f, n=227, error=Fraction(1, 10000)):
