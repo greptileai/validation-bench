@@ -36,7 +36,8 @@ bun audit/compare.ts validation-bench-openclaw-openclaw-110952-a9d37cd other-rev
 
 **Only append `--run` to make paid matcher calls.** This sends the same inputs as the grader, with the selected
 edits, using its API key and endpoint. Four full passes cost `4 × issues × comments` pair evaluations before
-retries. No precision judges run. Use one variant at a time.
+retries. If there are no changed prompts or no comments, the plan shows zero pairs and execution stops before
+any requests. No precision judges run. Use one variant at a time.
 
 | Variant | Change to the reference |
 | --- | --- |

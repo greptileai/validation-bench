@@ -33,17 +33,19 @@ export function contrast(a1: boolean, b1: boolean, a2: boolean, b2: boolean) {
 export async function compare(refs: Reference[], review: GradedReview, variant: Variant, run: boolean) {
   const pairs = refs.map((ref) => pair(ref, variant))
   const changed = pairs.map((p) => prompt(p.baseline) !== prompt(p.variant))
+  const changedCount = changed.filter(Boolean).length
   const plan = {
     model: SEMANTIC_MATCH_MODEL,
     threshold: MATCH_THRESHOLD,
     variant,
     issues: refs.length,
-    changed: changed.filter(Boolean).length,
+    changed: changedCount,
     comments: review.comments.length,
-    pairs: 4 * refs.length * review.comments.length,
+    pairs: changedCount ? 4 * refs.length * review.comments.length : 0,
   }
   if (!run) return plan
-  if (!plan.changed || !plan.comments) throw new Error('No changed prompts to compare for this review')
+  if (!plan.changed) throw new Error('No changed prompts to compare for this review')
+  if (!plan.comments) throw new Error('No review comments to compare')
 
   // Keep the full PR in each arm. The same comment may win multiple issues, and
   // matched_comments depends on the union of the winning comments across issues.
