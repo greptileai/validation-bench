@@ -4,16 +4,20 @@ import shutil
 import tempfile
 import unittest
 from collections import Counter
+from dataclasses import replace
 from fractions import Fraction
-from itertools import product
+from itertools import combinations, product
 from pathlib import Path
-
-from test_judge import CLAUDE, CODEX, FakeJob, answer
 
 from validation_bench_judge.judge import JudgeOptions, run_judge_stage
 from validation_bench_judge.metrics import aggregate
 from validation_bench_judge.select_cli import select
 from validation_bench_judge.selection import Candidate, decide, margin
+
+if __package__:
+    from .test_judge import CLAUDE, CODEX, FakeJob, answer
+else:
+    from test_judge import CLAUDE, CODEX, FakeJob, answer
 
 
 class SelectionTest(unittest.TestCase):
@@ -30,19 +34,46 @@ class SelectionTest(unittest.TestCase):
                 total = int(row["Total comments"])
                 candidates.append(Candidate(Path(name), name, hits, issues, total, 0, Counter(unknown=total)))
                 credit[Path(name)] = int(row["Credited comments"])
-        opened = []
-        winner, job = decide(candidates)
-        while job:
-            self.assertNotIn(job, opened)
-            opened.append(job)
-            row = next(c for c in candidates if c.job == job)
-            row.credited = credit[job]
-            row.pending.clear()
-            winner, job = decide(candidates)
+
+        def replay(group):
+            live = {c.job: c for c in group}
+            opened = []
+            while True:
+                winner, job = decide(list(live.values()))
+                if not job:
+                    return winner, opened
+                self.assertNotIn(job, opened)
+                opened.append(job)
+                live[job] = replace(live[job], credited=credit[job], pending=Counter())
+
+        winner, opened = replay(candidates)
         self.assertEqual(winner.reviewer, "Opus 5.6 High")
         self.assertNotIn(winner.job, opened[:2])
         self.assertEqual(len(opened), 6)
         self.assertEqual({p.name for p in credit.keys() - set(opened)}, {"Sonnet 5.6 Low", "Opus 5.6 Low"})
+
+        # Every subset of two or more configurations, including close sweeps
+        # where stopping early is impossible. Check against the original metric.
+        scores = {}
+        for c in candidates:
+            reward = {
+                "found_p1": c.hits,
+                "issues_p1": c.issues,
+                "comments": c.comments,
+                "matched_comments": 0,
+                "judged_true_positives": credit[c.job],
+                "unjudged_comments": 0,
+            }
+            scores[c.job] = aggregate([reward])["f1"]
+        groups = revealed = full = 0
+        for size in range(2, len(candidates) + 1):
+            for group in combinations(candidates, size):
+                winner, opened = replay(group)
+                self.assertEqual(winner.job, max((c.job for c in group), key=scores.get))
+                groups += 1
+                revealed += len(opened)
+                full += len(group)
+        self.assertEqual((groups, revealed, full), (247, 764, 1016))
 
     def test_shared_verdict_can_certify_overlapping_intervals(self):
         a = Candidate(Path("one"), "A", 4, 5, 8, 4, Counter("xxyz"))
@@ -123,6 +154,31 @@ class PlannerTest(unittest.TestCase):
     def judge(self, job, answers):
         options = JudgeOptions(self.fake.jobs, job.name, run=self.fake.harbor(answers), harbor=["offline"])
         run_judge_stage(options, log=lambda _: None)
+        run = self.fake.jobs / self.fake.calls[-1]["job_name"]
+        count = len(list(run.glob("*/result.json")))
+        summary = {"finished_at": "done", "n_total_trials": count, "stats": {"n_retries": 0}}
+        (run / "result.json").write_text(json.dumps(summary))
+        return run
+
+    def test_replay_rejects_costs_hidden_by_retry_or_resume(self):
+        job = self.trial("run", "A", 8, ["x"])
+        self.trial("run", "B", 7, ["x"])
+        votes = {"x": answer()}
+        run = self.judge(job, {CLAUDE: votes, CODEX: votes})
+        summary = json.loads((run / "result.json").read_text())
+        summary["stats"]["n_retries"] = 1
+        (run / "result.json").write_text(json.dumps(summary))
+        with self.assertRaisesRegex(ValueError, "without retries"):
+            select([(job, 1)], self.fake.tasks, replay=True)
+        self.assertEqual(select([(job, 1)], self.fake.tasks)["winner"]["reviewer"], "A")
+        for path in run.glob("*/result.json"):
+            trial = json.loads(path.read_text())
+            trial["agent_result"] = {"cost_usd": 0.25}
+            path.write_text(json.dumps(trial))
+        summary["stats"] = {"n_retries": 0, "cost_usd": 0.75}
+        (run / "result.json").write_text(json.dumps(summary))
+        with self.assertRaisesRegex(ValueError, "recorded judge usage"):
+            select([(job, 1)], self.fake.tasks, replay=True)
 
     def test_real_batches_and_cold_replay(self):
         jobs = []
@@ -205,9 +261,14 @@ class PlannerTest(unittest.TestCase):
         self.trial("run", "B", 7, ["x"])
         self.judge(job, {CLAUDE: {"x": answer()}})
         result = next(self.fake.jobs.glob("run-judge-0/*/result.json"))
-        result.write_text('{"finished_at":"x","exception_info":{"exception_type":"CancelledError"}}')
-        with self.assertRaisesRegex(ValueError, "incomplete judge trial"):
-            select([(job, 1)], self.fake.tasks)
+        for invalid in [
+            {"exception_info": {"exception_type": "CancelledError"}},
+            {"verifier_result": {"rewards": None}},
+            {"verifier_result": {"rewards": {"judged_claims": 1}}, "reward_valid": False},
+        ]:
+            result.write_text(json.dumps({"finished_at": "x", **invalid}))
+            with self.assertRaisesRegex(ValueError, "incomplete judge trial"):
+                select([(job, 1)], self.fake.tasks)
         self.assertTrue(result.exists())
 
     def test_same_coordinates_different_labels(self):
