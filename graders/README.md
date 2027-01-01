@@ -66,3 +66,17 @@ change more. Compare scores across systems only when they were graded by the sam
 ## Validation
 
 `test/VALIDATION.md` reports how this grader agreed with the original on reviews it had already scored.
+
+### Matcher regression tests
+
+Run `bun test` here. The tests replace the API response with fixed confidences and check which issues get credit
+and which comments go to the precision judge. They need no key or network access.
+
+To check the model itself, set `ANTHROPIC_API_KEY` and run `bun test/defect-cases.ts --live` here. This makes
+12 billable comparisons, plus any retries. Each synthetic comment is graded alone against two real issues from
+one PR. The comments point at the same line but describe different fixes. For example, a Flutter log message
+might never reach the reader, or it might arrive and be filtered out. Grading both comments together could hide
+an incorrect match because the grader keeps only the best comment for each issue.
+
+The command prints expected and found issue IDs and exits nonzero on any disagreement. Inspect disagreements
+before drawing conclusions. These are proposed examples, and model responses can vary between runs.
