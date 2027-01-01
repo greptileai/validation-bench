@@ -8,6 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 from validation_bench.output import encode_coordinates, task_coordinates
 from validation_bench_judge import judge
@@ -344,6 +345,28 @@ class MetricsTest(unittest.TestCase):
         self.assertNotIn("f1", m)
         self.assertEqual(m["judged_trials"], 0)
         self.assertEqual(m["pending_trials"], 1)
+
+    def test_json_summary_only_exposes_public_metrics(self):
+        with tempfile.TemporaryDirectory() as root:
+            job = FakeJob(Path(root))
+            reward = {
+                "recall": 1, "found": 1, "issues": 1, "found_p1": 1, "issues_p1": 1,
+                "comments": 1, "matched_comments": 1, "judged_true_positives": 0, "unjudged_comments": 0,
+            }
+            job.trial("run", "first", "A", [], reward)
+            metrics = aggregate([reward])
+            metrics["internal_count"] = 42
+            output = StringIO()
+            with patch("validation_bench_judge.cli.aggregate", return_value=metrics), redirect_stdout(output):
+                self.assertEqual(main([str(job.jobs / "run"), "--summary-only", "--json"]), 0)
+            self.assertEqual(
+                json.loads(output.getvalue())["A"],
+                {
+                    "graded_trials": 1, "judged_trials": 1, "pending_trials": 0, "unjudged_comments": 0,
+                    "recall": 1.0, "weighted_recall": 1.0, "recall_p0p1": 1.0, "comments": 1.0,
+                    "precision": 1.0, "judged_precision": 1.0, "f1": 1.0, "pending_comments": 0,
+                },
+            )
 
     def test_partial_summary_separates_pending_comments_and_withholds_f1(self):
         with tempfile.TemporaryDirectory() as root:
