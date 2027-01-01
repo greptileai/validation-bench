@@ -12,10 +12,6 @@ def aggregate(rewards: Iterable[dict | None]) -> dict[str, float]:
         "graded_trials": len(graded),
         "judged_trials": len(judged),
         "pending_trials": len(pending),
-        "pending_comments": sum(
-            reward.get("comments", 0) - reward.get("grounded_comments", reward.get("matched_comments", 0))
-            for reward in pending
-        ),
         "unjudged_comments": sum(reward["unjudged_comments"] for reward in judged),
     }
     if not graded:
