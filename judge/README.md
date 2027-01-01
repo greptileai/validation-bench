@@ -31,6 +31,12 @@ Then it prints, per reviewer: recall (mean of each pull request's recall), P0+P1
 (matched comments plus judged-real comments, over all comments) and F1, the harmonic mean of P0+P1 recall and judged
 precision.
 
+The `judged trials` column shows how many graded trials have saved judge results. `pending comments` counts unmatched
+comments in trials that still need those results. `unjudged` counts comments whose saved results are missing a judge's
+answer. When judge results are pending, the table marks precision from the saved results with `*` and omits F1.
+JSON reports the subset estimate as `partial_judged_precision` when available. Coverage counts only the graded trials
+included in the summary.
+
 ## Install
 
 ```bash
