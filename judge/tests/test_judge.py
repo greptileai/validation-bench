@@ -258,14 +258,22 @@ class JudgeStageTest(unittest.TestCase):
         self.assertEqual([judge_key(a) for a in self.job.calls[-1]["agents"]], [CODEX])
         self.assertEqual(stats["judgedTruePositives"], 4)
 
+    def test_retry_does_not_reuse_an_existing_run_number_after_a_gap(self):
+        (self.job.jobs / "run-judge-1").mkdir()
+        run_judge_stage(self.options(self.job.harbor({}), reuse_from="old"), log=self.logs.append)
+        self.assertEqual(self.job.calls[0]["job_name"], "run-judge-2")
+
     def test_reuse_from_reads_local_runs_once_before_other_jobs_in_retry_order(self):
-        runs = ["team-a-judge-10", "team-a-judge-2", "team-b-judge-0", "team-b-judge-extra-judge-1", "other-judge-0"]
+        runs = [
+            "team-a-judge-10", "team-a-judge-2", "team-a-judge-02",
+            "team-b-judge-0", "team-b-judge-extra-judge-1", "other-judge-0",
+        ]
         for name in runs:
             (self.job.jobs / name).mkdir()
         self.assertEqual(judge.judge_jobs_of(self.job.jobs, "team-b"), ["team-b-judge-0"])
         self.assertEqual(
             judge.reusable_jobs_of(self.job.jobs, "team-b", "team"),
-            ["team-b-judge-0", "team-a-judge-2", "team-a-judge-10", "team-b-judge-extra-judge-1"],
+            ["team-b-judge-0", "team-a-judge-02", "team-a-judge-2", "team-a-judge-10", "team-b-judge-extra-judge-1"],
         )
 
     def test_first_answer_stands(self):

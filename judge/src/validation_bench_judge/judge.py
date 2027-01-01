@@ -353,9 +353,10 @@ def review_trials(jobs_dir: Path, job_id: str, tasks_dir: Path | None) -> tuple[
     return trials, without_precision
 
 
-def judge_job_key(name: str) -> tuple[str, int]:
+def judge_job_key(name: str) -> tuple[str, int, str]:
+    """Order retries numerically, breaking ties like 02 and 2 by directory name."""
     job_id, _, number = name.rpartition("-judge-")
-    return job_id, int(number)
+    return job_id, int(number), name
 
 
 def judge_jobs_of(jobs_dir: Path, job_id: str) -> list[str]:
@@ -552,7 +553,8 @@ def run_judge_stage(options: JudgeOptions, log: Callable[[str], None] = print) -
     plan = plan_judging(trials, done, judges)
 
     work = options.work_dir or jobs_dir / ".judge"
-    code, number = 0, len(previous)
+    code = 0
+    number = judge_job_key(previous[-1])[1] + 1 if previous else 0
     for missing, group in plan.groups.items():
         name = f"{job_id}-judge-{number}"
         number += 1
