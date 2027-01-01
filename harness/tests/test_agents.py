@@ -3,8 +3,10 @@ they write. Harbor is imported but nothing runs in a container."""
 
 import asyncio
 import json
+import shlex
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,7 +16,7 @@ from harbor.agents.installed.claude_code import ClaudeCode
 from harbor.agents.installed.codex import Codex
 
 from validation_bench import agents
-from validation_bench.output import ReviewInfraError, encode_coordinates
+from validation_bench.output import ReviewInfraError, encode_coordinates, pr_context
 
 COORDS = {
     "repo": "acme/widgets",
@@ -174,6 +176,22 @@ class CodexTest(unittest.TestCase):
         agent._review_flags = "--base x"
         with self.assertRaises(RuntimeError):
             run(agent.exec_as_agent(None, "codex exec --json -- something else"))
+
+    def test_review_command_preserves_pr_context(self):
+        task = {**COORDS, "title": "Fix 🤖 output", "description": "It's \"quoted\".\nUse -- - with C:\\tools\x7f"}
+        path = "/logs/agent/sessions/2026/12/18/rollout-1.jsonl"
+        env = FakeEnvironment({path: '{"payload":{"item":{"review_output":{"findings":[]}}}}'}, found=path)
+        agent = agents.CodexReviewer(logs_dir(), model_name="openai/gpt-6-astra")
+
+        async def fake_run(self, instruction, environment, context):
+            await self.exec_as_agent(environment, "codex exec --json -- - </tmp/instruction.txt")
+
+        with mock.patch.object(Codex, "run", fake_run), mock.patch.object(Codex, "exec_as_agent") as shell:
+            run(agent.run(encode_coordinates(task), env, mock.Mock()))
+        args = shlex.split(shell.call_args.args[1])
+        override = tomllib.loads(args[args.index("-c") + 1])
+        self.assertEqual(override["developer_instructions"], pr_context(task))
+        self.assertEqual(args[-2:], ["--json", "</tmp/instruction.txt"])
 
     def test_run_reads_findings_from_the_session(self):
         session = json.dumps(

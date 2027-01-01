@@ -218,7 +218,9 @@ class CodexReviewer(Codex):
         if self._review_flags is not None and "codex exec " in command:
             if "-- - " not in command:
                 raise RuntimeError("Harbor's codex command changed shape; update CodexReviewer")
-            command = command.replace("codex exec ", f"codex exec review {self._review_flags} ", 1).replace("-- - ", "", 1)
+            # Remove Harbor's stdin marker before inserting PR text that may contain the same sequence.
+            command = command.replace("-- - ", "", 1)
+            command = command.replace("codex exec ", f"codex exec review {self._review_flags} ", 1)
         return await super().exec_as_agent(environment, command, env=env, cwd=cwd, timeout_sec=timeout_sec)
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
@@ -226,8 +228,9 @@ class CodexReviewer(Codex):
         started = time.monotonic()
         # review --base takes a branch.
         await self.exec_as_agent(environment, f"git -C {REPO_DIR} branch -f {self._REVIEW_BRANCH} {BASE_TAG}")
-        # A JSON string is a TOML string, so -c reads it whole; shlex keeps the shell from splitting it.
-        instructions = shlex.quote(f"developer_instructions={json.dumps(pr_context(task))}")
+        # Codex parses -c values as TOML, which rejects JSON surrogate pairs and unescaped DEL.
+        encoded = json.dumps(pr_context(task), ensure_ascii=False).replace("\x7f", r"\u007f")
+        instructions = shlex.quote(f"developer_instructions={encoded}")
         self._review_flags = f"--base {self._REVIEW_BRANCH} -c {instructions}"
         try:
             await super().run(self._PROMPT, environment, context)
