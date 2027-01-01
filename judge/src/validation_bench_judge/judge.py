@@ -353,17 +353,24 @@ def review_trials(jobs_dir: Path, job_id: str, tasks_dir: Path | None) -> tuple[
     return trials, without_precision
 
 
+def judge_job_key(name: str) -> tuple[str, int]:
+    job_id, _, number = name.rpartition("-judge-")
+    return job_id, int(number)
+
+
 def judge_jobs_of(jobs_dir: Path, job_id: str) -> list[str]:
     """The job's judge runs, oldest first."""
-    jobs = [name for name in subdirectories(jobs_dir) if name.startswith(f"{job_id}-judge-") and is_judge_job(name)]
-    return sorted(jobs, key=lambda name: int(name[name.rindex("-") + 1 :]))
+    jobs = [name for name in subdirectories(jobs_dir) if is_judge_job(name) and judge_job_key(name)[0] == job_id]
+    return sorted(jobs, key=judge_job_key)
 
 
 def reusable_jobs_of(jobs_dir: Path, job_id: str, reuse_from: str | None) -> list[str]:
-    """The judge runs whose verdicts a run reuses: its own, or with `reuse_from`, every judge run under that prefix."""
+    """Keep the current job's answers first, then fill gaps from runs matching the optional prefix."""
+    local = judge_jobs_of(jobs_dir, job_id)
     if reuse_from is None:
-        return judge_jobs_of(jobs_dir, job_id)
-    return sorted(name for name in subdirectories(jobs_dir) if name.startswith(f"{reuse_from}-") and is_judge_job(name))
+        return local
+    matching = {name for name in subdirectories(jobs_dir) if name.startswith(f"{reuse_from}-") and is_judge_job(name)}
+    return local + sorted(matching.difference(local), key=judge_job_key)
 
 
 def judgments_so_far(jobs_dir: Path, jobs: list[str]) -> dict[str, dict[str, dict]]:
